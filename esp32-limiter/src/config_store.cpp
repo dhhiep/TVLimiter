@@ -16,6 +16,8 @@ void store::loadConfig(Config& c, NetConfig& n) {
   c.limitFrom = prefs.getUShort("from", c.limitFrom);
   c.limitTo = prefs.getUShort("to", c.limitTo);
   c.autoRescan = prefs.getBool("rescan", c.autoRescan);
+  String apps = prefs.getString("apps", c.trackedApps);
+  strlcpy(c.trackedApps, apps.c_str(), sizeof(c.trackedApps));
   String ip = prefs.getString("tvip", n.tvIp);
   strlcpy(n.tvIp, ip.c_str(), sizeof(n.tvIp));
   String key = prefs.getString("tvkey", "");
@@ -33,6 +35,7 @@ void store::saveConfig(const Config& c) {
   prefs.putUShort("from", c.limitFrom);
   prefs.putUShort("to", c.limitTo);
   prefs.putBool("rescan", c.autoRescan);
+  prefs.putString("apps", c.trackedApps);
 }
 
 void store::saveNet(const NetConfig& n) {

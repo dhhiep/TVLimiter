@@ -62,7 +62,10 @@ static void handleStatus() {
   d["ip"] = app.net.tvIp;
   d["app"] = app.tv.app();
   d["tv_on"] = app.tv.ready();
-  d["youtube"] = app.tv.isYoutube();
+  const bool tracked = app.tv.isTracked(app.cfg.trackedApps);
+  d["tracked"] = tracked;
+  d["youtube"] = tracked;  // older field name, still read by the Mac dashboard page
+  d["app_title"] = app.tv.appTitle();
   if (app.tv.playState().length()) d["play_state"] = app.tv.playState(); else d["play_state"] = nullptr;
   d["session"] = e.sessionSec();
   d["today"] = e.todaySec();
@@ -186,6 +189,30 @@ void webui::begin() {
     JsonArray tvs = r["tvs"].to<JsonArray>();
     for (auto& f : found) { JsonObject o = tvs.add<JsonObject>(); o["ip"] = f.ip; o["info"] = f.info; }
     sendJson(r);
+  });
+  server.on("/api/apps", HTTP_GET, [] {
+    if (!authorized()) return;
+    JsonDocument r;
+    JsonArray a = r["apps"].to<JsonArray>();
+    for (const auto& x : app.tv.apps()) { JsonObject o = a.add<JsonObject>(); o["id"] = x.id; o["title"] = x.title; }
+    r["tracked"] = app.cfg.trackedApps;
+    sendJson(r);
+  });
+  server.on("/api/tracked", HTTP_POST, [] {
+    if (!authorized()) return;
+    JsonDocument b; readBody(b);
+    String ids;
+    for (JsonVariant v : b["ids"].as<JsonArray>()) {
+      String id = v.as<String>();
+      id.trim();
+      if (!id.length() || id.indexOf(',') >= 0) continue;
+      if (ids.length() + id.length() + 1 >= sizeof(app.cfg.trackedApps)) break;
+      ids += (ids.length() ? "," : "") + id;
+    }
+    strlcpy(app.cfg.trackedApps, ids.c_str(), sizeof(app.cfg.trackedApps));
+    store::saveConfig(app.cfg);
+    evlog::add("Limited apps: " + (ids.length() ? ids : String("(none)")));
+    ok();
   });
   server.on("/api/tv-ip", HTTP_POST, [] {
     if (!authorized()) return;

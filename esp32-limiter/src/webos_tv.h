@@ -4,6 +4,9 @@
 #include <Arduino.h>
 #include <WebSocketsClient.h>
 #include <functional>
+#include <vector>
+
+struct AppInfo { String id, title; };
 
 class WebosTv {
  public:
@@ -19,7 +22,10 @@ class WebosTv {
   const String& app() const { return app_; }
   const String& playState() const { return play_; }
   const String& error() const { return error_; }
-  bool isYoutube() const { return ready() && app_.indexOf("youtube") >= 0; }
+  // Is the foreground app one of the comma-separated ids in `csv`?
+  bool isTracked(const char* csv) const;
+  const std::vector<AppInfo>& apps() const { return apps_; }
+  String appTitle() const;
 
   void toast(const String& text);
   bool pressExit();          // false if the input socket is not connected
@@ -32,11 +38,13 @@ class WebosTv {
   void sendRegister(bool signedManifest);
   void sendSubscriptions();
   void openPointer(const String& socketPath);
+  void parseApps(const String& json);
   void send(String s) { ws_.sendTXT(s); }  // library takes a non-const String&
 
   WebSocketsClient ws_, ptr_;
   State state_ = State::Idle;
   String ip_, key_, app_, play_, error_;
+  std::vector<AppInfo> apps_;
   bool triedSigned_ = false, ptrOpen_ = false;
   std::function<void(const String&)> onKey_;
 };

@@ -87,9 +87,47 @@ void WebosTv::sendSubscriptions() {
   send(R"({"type":"subscribe","id":"app","uri":"ssap://com.webos.applicationManager/getForegroundAppInfo"})");
   send(R"({"type":"subscribe","id":"media","uri":"ssap://com.webos.media/getForegroundAppInfo"})");
   send(R"({"type":"request","id":"ptr","uri":"ssap://com.webos.service.networkinput/getPointerInputSocket"})");
+  send(R"({"type":"request","id":"apps","uri":"ssap://com.webos.applicationManager/listLaunchPoints"})");
+}
+
+bool WebosTv::isTracked(const char* csv) const {
+  if (!ready() || !app_.length()) return false;
+  String list = String(",") + csv + ",";
+  list.replace(" ", "");
+  return list.indexOf(String(",") + app_ + ",") >= 0;
+}
+
+String WebosTv::appTitle() const {
+  for (const auto& a : apps_) if (a.id == app_) return a.title;
+  return app_;
+}
+
+void WebosTv::parseApps(const String& json) {
+  JsonDocument filter;  // keep only id + title of each launch point: the full list carries icon data
+  filter["payload"]["launchPoints"][0]["id"] = true;
+  filter["payload"]["launchPoints"][0]["title"] = true;
+  JsonDocument doc;
+  if (deserializeJson(doc, json, DeserializationOption::Filter(filter))) {
+    evlog::add("App list could not be read");
+    return;
+  }
+  std::vector<AppInfo> list;
+  for (JsonObject o : doc["payload"]["launchPoints"].as<JsonArray>()) {
+    String id = o["id"] | "";
+    if (!id.length()) continue;
+    bool dup = false;
+    for (auto& a : list) dup |= a.id == id;
+    if (!dup) list.push_back({id, String(o["title"] | id.c_str())});
+  }
+  apps_.swap(list);
+  evlog::add(String("Loaded ") + (int)apps_.size() + " apps from the TV");
 }
 
 void WebosTv::handle(const String& json) {
+  if (json.indexOf("\"id\":\"apps\"") >= 0 && json.indexOf("\"id\":\"apps\"") < 60) {  // large: filtered parse
+    parseApps(json);
+    return;
+  }
   JsonDocument doc;
   if (deserializeJson(doc, json)) return;
   const String type = doc["type"] | "";
@@ -130,10 +168,10 @@ void WebosTv::handle(const String& json) {
   if (id == "app") {
     app_ = payload["appId"] | "";
   } else if (id == "media") {
-    play_ = "";
+    play_ = "";  // play state of the foreground app's media session, if any
     for (JsonObject m : payload["foregroundAppInfo"].as<JsonArray>()) {
       String a = m["appId"] | "";
-      if (a.indexOf("youtube") >= 0) play_ = String(m["playState"] | "");
+      if (a.length() && a == app_) play_ = String(m["playState"] | "");
     }
   } else if (id == "ptr") {
     String path = payload["socketPath"] | "";

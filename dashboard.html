@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TV YouTube Limiter</title>
+<title>TV Limiter</title>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --mut:#6b7280; --line:#e5e7eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --acc:#2563eb; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f1216; --card:#181c22; --ink:#e8eaed; --mut:#9aa3ae; --line:#2a303a; } }
@@ -43,7 +43,7 @@
 </head>
 <body>
 <main>
-  <h1><span class="dot" id="dot"></span> TV YouTube Limiter <span id="tvtag" class="tag"></span></h1>
+  <h1><span class="dot" id="dot"></span> TV Limiter <span id="tvtag" class="tag"></span></h1>
   <div id="err"></div>
 
   <div class="grid">
@@ -75,7 +75,7 @@
   <div class="card">
     <h2>Controls</h2>
     <div class="btns">
-      <button class="danger" onclick="api('kick')">Close YouTube now</button>
+      <button class="danger" onclick="api('kick')">Close app now</button>
       <button onclick="lockFor(30)">Lock 30 min</button>
       <button onclick="lockFor(60)">Lock 1 h</button>
       <button onclick="lockFor(10)">Lock…</button>
@@ -84,6 +84,15 @@
     <div class="btns" style="margin-top:12px">
       <input id="msg" onkeydown="if(event.key==='Enter') sendToast()" placeholder="Send a message to the TV (e.g. Dinner time!)" style="flex:1;min-width:200px">
       <button id="toastBtn" onclick="sendToast()">Send toast</button>
+    </div>
+  </div>
+
+  <div class="card" id="appsCard" style="display:none">
+    <h2>Limited apps (share one quota)</h2>
+    <div id="appList" class="btns" style="gap:6px 14px;margin-bottom:12px"></div>
+    <div class="btns">
+      <input id="appExtra" placeholder="Other app id (e.g. com.webos.app.hdmi1)" style="flex:1;min-width:200px">
+      <button class="primary" onclick="saveApps()">Save apps</button>
     </div>
   </div>
 
@@ -139,6 +148,24 @@ async function api(path, body) {
 const lockFor = m => { if (m === 10) { m = parseFloat(prompt('Lock for how many minutes?', '45')); if (!m) return; } api('lock', { minutes: m }); };
 const sendToast = async () => { const t = $('msg').value.trim(); if (!t) return; $('msg').value = ''; await api('toast', { text: t });
   const b = $('toastBtn'); b.textContent = 'Sent ✓'; setTimeout(() => b.textContent = 'Send toast', 1500); };
+let appsInit = false;
+async function loadApps() {
+  let r; try { r = await api('apps'); } catch (e) { return; }
+  if (!r.apps) return;                       // dashboard.py has no app list: keep the card hidden
+  $('appsCard').style.display = '';
+  const on = new Set((r.tracked || '').split(',').map(x => x.trim()).filter(Boolean));
+  const known = new Set(r.apps.map(a => a.id));
+  $('appList').innerHTML = r.apps.length ? r.apps.map(a => '<label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" style="width:auto;height:auto" value="' + esc(a.id) + '"' + (on.has(a.id) ? ' checked' : '') + '>' + esc(a.title) + '</label>').join('')
+    : '<span style="color:var(--mut)">App list not loaded yet (TV off?). You can still enter an id below.</span>';
+  $('appExtra').value = [...on].filter(id => !known.has(id)).join(', ');
+  appsInit = true;
+}
+async function saveApps() {
+  const ids = [...document.querySelectorAll('#appList input:checked')].map(i => i.value)
+    .concat($('appExtra').value.split(',').map(x => x.trim()).filter(Boolean));
+  await api('tracked', { ids: [...new Set(ids)] });
+  loadApps();
+}
 const bonus = m => api('bonus', { minutes: m });
 const saveIp = async () => { const r = await api('tv-ip', { ip: $('c_ip').value }); if (r.error) alert(r.error); };
 async function scan() {
@@ -171,10 +198,11 @@ async function tick() {
     $('c_sched').value = c.schedule_enabled ? '1' : '0'; $('c_from').value = c.limit_from; $('c_to').value = c.limit_to; cfgLoaded = true; }
   $('win').innerHTML = !c.schedule_enabled ? 'All day' : s.restricted
     ? '<span class="tag warn">Limited</span>' : '<span class="tag ok">Free</span>';
-  $('session').textContent = s.youtube ? hms(s.session) : '--:--';
-  bar('sbar', s.youtube ? s.session : 0, c.session_limit);
-  $('sinfo').textContent = 'Limit ' + hms(c.session_limit) + (s.youtube ? ' · left ' + hms(c.session_limit - s.session) : '');
-  $('app').textContent = s.youtube ? 'Watching YouTube' : (s.app || '-');
+  const on = s.tracked ?? s.youtube;  // older firmware/dashboard only send 'youtube'
+  $('session').textContent = on ? hms(s.session) : '--:--';
+  bar('sbar', on ? s.session : 0, c.session_limit);
+  $('sinfo').textContent = 'Limit ' + hms(c.session_limit) + (on ? ' · left ' + hms(c.session_limit - s.session) : '');
+  $('app').textContent = on ? 'Watching: ' + (s.app_title || 'YouTube') : (s.app || '-');
   $('play').textContent = ({playing:'Playing', paused:'Paused', loaded:'Loaded', starting:'Starting', unloaded:'Closed'})[s.play_state] || (s.play_state || '-');
   const locked = s.block_left > 0 || s.day_blocked;
   $('block').innerHTML = locked ? '<span class="tag bad">' + esc(s.day_blocked && s.block_left <= 0 ? 'Daily quota used up' : s.block_reason + ' (' + hms(s.block_left) + ' left' + ')') + '</span>' : 'None';
@@ -187,6 +215,7 @@ async function tick() {
   $('ev').innerHTML = s.events.map(e => '<div>' + e.t + '  ' + esc(e.msg) + '</div>').join('');
 }
 tick(); setInterval(tick, 1000);
+loadApps(); setInterval(() => { if (!appsInit || !$('appList').querySelector('input')) loadApps(); }, 15000);  // retry until the TV list arrives
 </script>
 </body>
 </html>

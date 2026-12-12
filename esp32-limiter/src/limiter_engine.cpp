@@ -107,7 +107,7 @@ Action Engine::tick(uint32_t nowMs, int32_t sod, uint32_t dayKey, bool tvUp, boo
     std::string why = bl > 0 ? blockReason_ : "daily quota used up";
     stopSession(sod, "blocked");
     act.type = Action::Kick;
-    act.toast = "YouTube is locked: " + why;
+    act.toast = "Locked: " + why;
     act.why = "reopened while locked: " + why;
     return act;
   }
@@ -119,14 +119,14 @@ Action Engine::tick(uint32_t nowMs, int32_t sod, uint32_t dayKey, bool tvUp, boo
     remindedMin_ = minsElapsed;
     const uint32_t minsLeft = (uint32_t)((left + 59) / 60);
     act.type = Action::Remind;
-    act.toast = "YouTube: " + std::to_string(minsLeft) + (minsLeft == 1 ? " min left" : " min left");
+    act.toast = std::to_string(minsLeft) + " min left";
     return act;
   }
   if (left > 0 && left <= cfg_.warn && !warned_) {
     warned_ = true;
     act.type = Action::Warn;
     act.warnLeft = (uint32_t)left;
-    act.toast = "YouTube closes in " + std::to_string((uint32_t)left) + " seconds";
+    act.toast = "Closing in " + std::to_string((uint32_t)left) + " seconds";
     return act;
   }
   if (left <= 0) {
@@ -134,7 +134,7 @@ Action Engine::tick(uint32_t nowMs, int32_t sod, uint32_t dayKey, bool tvUp, boo
     stopSession(sod, daily ? "daily limit" : "session limit");
     if (!daily) block(cfg_.cooldown, nowMs, "on break", false);
     act.type = Action::Kick;
-    act.toast = "Time is up for YouTube!";
+    act.toast = "Time is up!";
     act.why = daily ? "time up: daily limit" : "time up: session limit";
   }
   return act;

@@ -12,5 +12,6 @@ struct Config {
   bool scheduleEnabled = false;    // limits only apply inside limitFrom..limitTo
   uint16_t limitFrom = 6 * 60;     // minutes after midnight
   uint16_t limitTo = 20 * 60;
+  char trackedApps[256] = "youtube.leanback.v4";  // comma-separated webOS app ids sharing one quota
   bool autoRescan = true;          // TV unreachable for a while: scan the LAN and follow it to a new IP
 };

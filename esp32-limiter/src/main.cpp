@@ -19,7 +19,7 @@ static uint32_t kickAt = 0;
 
 static void startKick(const char* why) {
   if (kickStage != kIdle || !app.tv.ready()) return;
-  evlog::add(String("Closing YouTube (") + why + ")");
+  evlog::add(String("Closing app (") + why + ")");
   if (app.cfg.method == 3) {
     app.tv.powerOff();  // the family turns it back on with the remote; Wake-on-LAN is not used
   } else if (app.cfg.method == 1) {
@@ -35,14 +35,14 @@ static void startKick(const char* why) {
 static void kickLoop() {
   if (kickStage == kIdle || (int32_t)(millis() - kickAt) < 0) return;
   if (kickStage == kCheck) {
-    if (app.cfg.method != 3 && (app.tv.isYoutube() || app.cfg.method == 2)) {
+    if (app.cfg.method != 3 && (app.tv.isTracked(app.cfg.trackedApps) || app.cfg.method == 2)) {
       evlog::add("Opening Home");
       app.tv.launchHome();
     }
     kickStage = kVerify;
     kickAt = millis() + 2000;
   } else {
-    evlog::add(app.tv.isYoutube() ? "YouTube STILL OPEN!" : "YouTube closed");
+    evlog::add(app.tv.isTracked(app.cfg.trackedApps) ? "App STILL OPEN!" : "App closed");
     kickStage = kIdle;
   }
 }
@@ -114,7 +114,7 @@ void loop() {
   const uint32_t now = millis();
   if (now - lastTick >= 1000) {
     lastTick = now;
-    Action a = app.engine.tick(now, timeutil::secOfDay(), timeutil::dayKey(), app.tv.ready(), app.tv.isYoutube());
+    Action a = app.engine.tick(now, timeutil::secOfDay(), timeutil::dayKey(), app.tv.ready(), app.tv.isTracked(app.cfg.trackedApps));
     if (kickStage == kIdle && a.type != Action::None) {
       if (!a.toast.empty()) app.tv.toast(a.toast.c_str());
       if (a.type == Action::Warn) evlog::add(String("Warning: ") + a.warnLeft + "s left");

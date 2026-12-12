@@ -89,7 +89,7 @@ int main() {
     if (x.type == Action::Remind) seen += x.toast + ";";
     if (x.type == Action::Kick) break;
   }
-  CHECK(seen == "YouTube: 4 min left;YouTube: 3 min left;YouTube: 2 min left;YouTube: 1 min left;");
+  CHECK(seen == "4 min left;3 min left;2 min left;1 min left;");
 
   puts("ALL ENGINE TESTS PASSED");
   return 0;
