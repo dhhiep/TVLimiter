@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TV Limiter</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%232563eb%22/%3E%3Crect x=%229%22 y=%2214%22 width=%2246%22 height=%2231%22 rx=%225%22 fill=%22%23fff%22/%3E%3Crect x=%2214%22 y=%2219%22 width=%2236%22 height=%2221%22 rx=%222%22 fill=%22%231e3a8a%22/%3E%3Ccircle cx=%2232%22 cy=%2229.5%22 r=%228%22 fill=%22none%22 stroke=%22%23fff%22 stroke-width=%222.6%22/%3E%3Cpath d=%22M32 24v6l4 2.5%22 fill=%22none%22 stroke=%22%23fff%22 stroke-width=%222.6%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3Crect x=%2222%22 y=%2248%22 width=%2220%22 height=%224.5%22 rx=%222.2%22 fill=%22%23fff%22/%3E%3C/svg%3E">
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --mut:#6b7280; --line:#e5e7eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --acc:#2563eb; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f1216; --card:#181c22; --ink:#e8eaed; --mut:#9aa3ae; --line:#2a303a; } }
@@ -38,92 +39,34 @@
   .hist { display:flex; gap:6px; align-items:flex-end; height:90px; }
   .hist div { flex:1; background:var(--acc); border-radius:4px 4px 0 0; min-height:2px; position:relative; }
   .hist span { position:absolute; bottom:-18px; left:0; right:0; text-align:center; font-size:11px; color:var(--mut); }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:14px; }
+  .tab { height:auto; padding:8px 14px; border-radius:8px 8px 0 0; border-bottom:0; background:var(--bg); color:var(--mut); }
+  .tab.active { background:var(--card); color:var(--acc); font-weight:600; border-color:var(--acc); }
   #err { color:var(--bad); font-size:13px; }
+  .sub { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .sub .bar { background:var(--line); }
+  .head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  .pane { display:grid; gap:14px; }
+  .note { color:var(--mut); font-size:12.5px; }
+  #toast { position:fixed; left:50%; bottom:24px; transform:translate(-50%,20px); background:var(--ok); color:#fff; padding:10px 18px; border-radius:10px; font-size:14px; box-shadow:0 6px 20px rgba(0,0,0,.25); opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; z-index:50; max-width:90vw; }
+  #toast.show { opacity:1; transform:translate(-50%,0); }
+  #toast.err { background:var(--bad); }
 </style>
 </head>
 <body>
 <main>
-  <h1><span class="dot" id="dot"></span> TV Limiter <span id="tvtag" class="tag"></span></h1>
+  <div class="head">
+    <h1><span class="dot" id="dot"></span> TV Limiter <span id="tvtag" class="tag"></span></h1>
+    <div class="btns" id="addBox" style="display:none">
+      <select id="addSel" style="width:auto;min-width:200px"></select>
+      <button class="primary" onclick="addApp()">Add app</button>
+    </div>
+  </div>
   <div id="err"></div>
 
-  <div class="grid">
-    <div class="card">
-      <h2>Current session</h2>
-      <div class="big" id="session">00:00</div>
-      <div class="bar" id="sbar"><i style="width:0"></i></div>
-      <div class="mut" id="sinfo" style="color:var(--mut)"></div>
-      <div class="row"><span>TV status</span><b id="app">-</b></div>
-      <div class="row"><span>Video</span><b id="play">-</b></div>
-      <div class="row"><span>Mode</span><b id="win">-</b></div>
-      <div class="row"><span>Lock</span><b id="block">None</b></div>
-    </div>
-    <div class="card">
-      <h2>Today</h2>
-      <div class="big" id="today">00:00</div>
-      <div class="bar" id="dbar"><i style="width:0"></i></div>
-      <div id="dinfo" style="color:var(--mut)"></div>
-      <div class="btns" style="margin-top:12px">
-        <button onclick="bonus(15)">+15 min</button>
-        <button onclick="bonus(30)">+30 min</button>
-        <button onclick="bonus(60)">+1 h</button>
-        <button onclick="bonus(0)">Clear bonus</button>
-      </div>
-      <div class="hist" id="hist" style="margin-top:14px;margin-bottom:22px"></div>
-    </div>
-  </div>
-
   <div class="card">
-    <h2>Controls</h2>
-    <div class="btns">
-      <button class="danger" onclick="api('kick')">Close app now</button>
-      <button onclick="lockFor(30)">Lock 30 min</button>
-      <button onclick="lockFor(60)">Lock 1 h</button>
-      <button onclick="lockFor(10)">Lock…</button>
-      <button class="primary" onclick="api('unlock')">Unlock</button>
-    </div>
-    <div class="btns" style="margin-top:12px">
-      <input id="msg" onkeydown="if(event.key==='Enter') sendToast()" placeholder="Send a message to the TV (e.g. Dinner time!)" style="flex:1;min-width:200px">
-      <button id="toastBtn" onclick="sendToast()">Send toast</button>
-    </div>
-  </div>
-
-  <div class="card" id="appsCard" style="display:none">
-    <h2>Limited apps (share one quota)</h2>
-    <div id="appList" class="btns" style="gap:6px 14px;margin-bottom:12px"></div>
-    <div class="btns">
-      <input id="appExtra" placeholder="Other app id (e.g. com.webos.app.hdmi1)" style="flex:1;min-width:200px">
-      <button class="primary" onclick="saveApps()">Save apps</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>TV</h2>
-    <div class="btns" style="margin-bottom:16px">
-      <input id="c_ip" placeholder="192.168.0.117" style="max-width:200px">
-      <button onclick="saveIp()">Save IP</button>
-      <button id="scanBtn" onclick="scan()">Scan</button>
-    </div>
-    <div class="btns" id="scanRes" style="margin:-6px 0 16px"></div>
-    <h2>Limits</h2>
-    <div class="form">
-      <label>Session max (min)<input id="c_session" type="number" min="1" step="1"></label>
-      <label>Daily max (min)<input id="c_daily" type="number" min="1" step="1"></label>
-      <label>Break (min)<input id="c_cooldown" type="number" min="0" step="1"></label>
-      <label>Warn (sec)<input id="c_warn" type="number" min="0" step="5"></label>
-      <label>Exit method<select id="c_method"><option value="exit">EXIT button</option><option value="home">Open Home</option><option value="both">EXIT + Home</option><option value="off">Turn TV off</option></select></label>
-      <label>Auto-close<select id="c_enforce"><option value="1">On</option><option value="0">Off (monitor only)</option></select></label>
-      <label>Auto re-find TV<select id="c_rescan"><option value="1">On</option><option value="0">Off</option></select></label>
-    </div>
-    <h2 style="margin-top:16px">Limit schedule</h2>
-    <div class="form">
-      <label>Mode<select id="c_sched"><option value="0">All day</option><option value="1">Time window</option></select></label>
-      <label>From<input id="c_from" type="time"></label>
-      <label>To<input id="c_to" type="time"></label>
-    </div>
-    <div class="btns" style="margin-top:12px">
-      <button class="primary" onclick="saveCfg()">Save</button>
-      <button class="danger" onclick="if(confirm('Delete all usage history?')) api('reset')">Reset history</button>
-    </div>
+    <div id="appTabs" class="tabs"></div>
+    <div id="appPanel" class="pane"></div>
   </div>
 
   <div class="grid">
@@ -131,58 +74,224 @@
     <div class="card"><h2>Log</h2><div id="ev"></div></div>
   </div>
 </main>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
 let pin = localStorage.getItem('pin') || '';
-let cfgLoaded = false;
 const $ = id => document.getElementById(id);
 const hms = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
   return (h ? h+':'+String(m).padStart(2,'0') : String(m).padStart(2,'0')) + ':' + String(x).padStart(2,'0'); };
-const esc = t => String(t).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const setT = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
+const minOf = sec => sec ? +(sec / 60).toFixed(2) : '';
+const secOf = v => { const n = parseFloat(v); return n > 0 ? Math.round(n * 60) : 0; };
+const PLAY = { playing:'Playing', paused:'Paused', loaded:'Loaded', starting:'Starting', unloaded:'Closed' };
+
+// Page notification (bottom of the screen): green for success, red for errors.
+let toastTimer;
+function notify(msg, isErr) {
+  const t = $('toast'); t.textContent = msg; t.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', isErr ? 4000 : 2200);
+}
+const DONE = { config: 'Settings saved', tracked: 'Saved', 'tv-ip': 'TV address saved', bonus: 'Bonus updated', lock: 'Locked',
+  unlock: 'Unlocked', toast: 'Message sent to the TV', kick: 'Closing the app…', reset: 'History cleared' };
 
 async function api(path, body) {
-  const r = await fetch('/api/' + path, { method: path === 'status' ? 'GET' : 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Pin': pin }, body: body ? JSON.stringify(body) : undefined });
+  const isGet = path === 'status' || path === 'apps';
+  let r;
+  try {
+    r = await fetch('/api/' + path, { method: isGet ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Pin': pin }, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) { if (!isGet) notify('Could not reach the device', true); throw e; }
   if (r.status === 401) { pin = prompt('Enter PIN') || ''; localStorage.setItem('pin', pin); return api(path, body); }
-  return r.json();
+  const data = await r.json().catch(() => ({}));
+  if (!isGet && DONE[path]) { if (!r.ok || data.error) notify(data.error || 'Failed', true); else notify(path === 'bonus' && body && body.kind === 'session' ? (body.minutes > 0 ? 'Session extended' : 'Session extension cleared') : DONE[path]); }
+  return data;
 }
+
+// ---- state ----
+const GEN = '__general';
+let tvApps = [], limited = [], activeApp = GEN, appsReady = false, last = null, firstStatus = true;
+
+function bar(id, v, max) { const el = $(id); if (!el) return; const p = Math.min(100, max ? v / max * 100 : 0);
+  el.className = 'bar' + (p >= 100 ? ' full' : p >= 80 ? ' hot' : ''); el.firstElementChild.style.width = p + '%'; }
+
+// ---- tabs: General + one per limited app; the dropdown adds an app ----
+async function loadApps() {
+  let r; try { r = await api('apps'); } catch (e) { return; }
+  if (!r.limited) return;                     // dashboard.py has no per-app list: General only
+  tvApps = r.apps; limited = r.limited; appsReady = true;
+  if (activeApp !== GEN && !limited.some(a => a.id === activeApp)) activeApp = GEN;
+  render();
+}
+function render() {
+  $('addBox').style.display = appsReady ? '' : 'none';
+  const have = new Set(limited.map(a => a.id));
+  $('addSel').innerHTML = '<option value="">Select an app…</option>'
+    + tvApps.filter(a => !have.has(a.id)).map(a => '<option value="' + esc(a.id) + '">' + esc(a.title) + '</option>').join('')
+    + '<option value="__custom">Other app id…</option>';
+  $('appTabs').innerHTML = [{ id: GEN, title: 'General' }].concat(limited).map(a =>
+    '<button class="tab' + (a.id === activeApp ? ' active' : '') + '" data-id="' + esc(a.id) + '">' + esc(a.title) + '</button>').join('');
+  document.querySelectorAll('#appTabs .tab').forEach(b => b.onclick = () => { activeApp = b.dataset.id; render(); });
+  if (activeApp === GEN) renderGeneral(); else renderApp();
+  if (last) paint(last);
+}
+
+function renderGeneral() {
+  const c = (last && last.cfg) || {};
+  $('appPanel').innerHTML =
+    '<div class="grid">' +
+      '<div class="sub"><h2>Today · all limited apps</h2><div class="big" id="today">00:00</div>' +
+        '<div class="bar" id="dbar"><i style="width:0"></i></div><div id="dinfo" class="note"></div>' +
+        '<div class="btns" style="margin-top:12px"><button onclick="bonus(15)">+15 min</button><button onclick="bonus(30)">+30 min</button><button onclick="bonus(60)">+1 h</button><button onclick="bonus(0)">Clear bonus</button></div>' +
+        '<div class="hist" id="hist" style="margin-top:14px;margin-bottom:22px"></div></div>' +
+      '<div class="sub"><h2>TV</h2>' +
+        '<div class="row"><span>Status</span><b id="app">-</b></div><div class="row"><span>Video</span><b id="play">-</b></div>' +
+        '<div class="row"><span>Mode</span><b id="win">-</b></div><div class="row"><span>Lock</span><b id="block">None</b></div></div>' +
+    '</div>' +
+    '<div class="sub"><h2>Controls · all apps</h2><div class="btns">' +
+      '<button class="danger" onclick="api(\'kick\')">Close current app now</button><button onclick="lockFor(30)">Lock all 30 min</button><button onclick="lockFor(60)">Lock all 1 h</button>' +
+      '<button onclick="lockFor(10)">Lock all…</button><button class="primary" onclick="api(\'unlock\')">Unlock all</button></div>' +
+      '<div class="btns" style="margin-top:12px"><input id="msg" onkeydown="if(event.key===\'Enter\') sendToast()" placeholder="Send a message to the TV (e.g. Dinner time!)" style="flex:1;min-width:200px">' +
+      '<button id="toastBtn" onclick="sendToast()">Send toast</button></div></div>' +
+    '<div class="sub"><h2>Shared limits</h2><div class="form">' +
+      '<label>Shared daily quota<select id="g_shared"><option value="0">Off (per-app only)</option><option value="1">On (one total for all apps)</option></select></label>' +
+      '<label>Shared daily total (min)<input id="g_daily" type="number" min="1" step="1" value="' + minOf(c.daily_limit) + '"></label>' +
+      '<label>Warn (sec)<input id="c_warn" type="number" min="0" step="5" value="' + (c.warn ?? '') + '"></label>' +
+      '<label>Default session (min)<input id="g_session" type="number" min="1" step="1" value="' + minOf(c.session_limit) + '"></label>' +
+      '<label>Default break (min)<input id="g_cooldown" type="number" min="0" step="1" value="' + minOf(c.cooldown) + '"></label></div>' +
+      '<div class="note" style="margin-top:8px">With the shared quota on, time in every limited app adds up to the daily total, on top of each app\'s own limits. Default session and break are used by apps that do not set their own.</div></div>' +
+    '<div class="sub"><h2>TV control</h2><div class="form">' +
+      '<label>Exit method<select id="c_method"><option value="exit">EXIT button</option><option value="home">Open Home</option><option value="both">EXIT + Home</option><option value="off">Turn TV off</option></select></label>' +
+      '<label>Default auto-close<select id="c_enforce"><option value="1">On</option><option value="0">Off (monitor only)</option></select></label>' +
+      '<label>Auto re-find TV<select id="c_rescan"><option value="1">On</option><option value="0">Off</option></select></label></div>' +
+      '<h2 style="margin-top:16px">TV address</h2><div class="btns"><input id="c_ip" placeholder="192.168.0.117" style="max-width:200px" value="' + esc((last && last.ip) || '') + '">' +
+      '<button onclick="saveIp()">Save IP</button><button id="scanBtn" onclick="scan()">Scan</button></div><div class="btns" id="scanRes" style="margin-top:8px"></div></div>' +
+    '<div class="sub"><h2>Default limit schedule</h2><div class="form">' +
+      '<label>Mode<select id="c_sched"><option value="0">All day</option><option value="1">Time window</option></select></label>' +
+      '<label>From<input id="c_from" type="time" value="' + (c.limit_from || '') + '"></label><label>To<input id="c_to" type="time" value="' + (c.limit_to || '') + '"></label></div></div>' +
+    '<div class="btns"><button class="primary" onclick="saveGeneral()">Save</button><button class="danger" onclick="if(confirm(\'Delete all usage history?\')) api(\'reset\')">Reset history</button></div>';
+  $('g_shared').value = (c.shared_quota ?? true) ? '1' : '0';
+  $('c_method').value = c.method || 'exit'; $('c_enforce').value = c.enforce ? '1' : '0';
+  $('c_rescan').value = c.auto_rescan ? '1' : '0'; $('c_sched').value = c.schedule_enabled ? '1' : '0';
+}
+
+function renderApp() {
+  const a = limited.find(x => x.id === activeApp);
+  if (!a) { activeApp = GEN; return renderGeneral(); }
+  $('appPanel').innerHTML =
+    '<div class="grid">' +
+      '<div class="sub"><h2>Current session</h2><div class="big" id="a_session">--:--</div>' +
+        '<div class="bar" id="a_sbar"><i style="width:0"></i></div><div id="a_sinfo" class="note"></div>' +
+        '<div class="row"><span>Status</span><b id="a_status">-</b></div><div class="row"><span>Video</span><b id="a_play">-</b></div>' +
+        '<div class="btns" style="margin:10px 0 4px"><span class="note" style="align-self:center">Extend this session</span>' +
+          '<button class="sx" onclick="appExtend(5)">+5 min</button><button class="sx" onclick="appExtend(15)">+15 min</button><button class="sx" onclick="appExtend(30)">+30 min</button><button class="sx" onclick="appExtend(0)">Clear</button></div>' +
+        '<div class="row"><span>Auto-close</span><b id="a_enf">-</b></div><div class="row"><span>Limits</span><b id="a_mode">-</b></div><div class="row"><span>Break / lock</span><b id="a_break">None</b></div></div>' +
+      '<div class="sub"><h2>Today · daily bonus</h2><div class="big" id="a_today">00:00</div>' +
+        '<div class="bar" id="a_dbar"><i style="width:0"></i></div><div id="a_dinfo" class="note"></div>' +
+        '<div class="btns" style="margin-top:12px"><button onclick="appBonus(15)">+15 min</button><button onclick="appBonus(30)">+30 min</button><button onclick="appBonus(60)">+1 h</button><button onclick="appBonus(0)">Clear bonus</button></div></div>' +
+    '</div>' +
+    '<div class="sub"><h2>Controls · ' + esc(a.title) + '</h2><div class="btns">' +
+      '<button class="danger" id="a_close" onclick="api(\'kick\')">Close now</button><button onclick="appLock(30)">Lock 30 min</button><button onclick="appLock(60)">Lock 1 h</button>' +
+      '<button onclick="appLock(10)">Lock…</button><button class="primary" onclick="appUnlock()">Unlock</button></div></div>' +
+    '<div class="sub"><h2>Limits for ' + esc(a.title) + '</h2><div class="form">' +
+      '<label>Session max (min)<input id="p_session" type="number" min="0" step="1" value="' + minOf(a.session) + '" placeholder="default ' + minOf(a.eff_session) + '"></label>' +
+      '<label>Daily max (min)<input id="p_daily" type="number" min="0" step="1" value="' + minOf(a.daily) + '" placeholder="no cap"></label>' +
+      '<label>Break (min)<input id="p_cooldown" type="number" min="0" step="1" value="' + minOf(a.cooldown) + '" placeholder="default ' + minOf(a.eff_cooldown) + '"></label>' +
+      '<label>Auto-close<select id="p_enf"><option value="0">Same as General</option><option value="1">On</option><option value="2">Off (monitor only)</option></select></label>' +
+      '<label>Schedule<select id="p_sched"><option value="0">Same as General</option><option value="1">All day</option><option value="2">Time window</option></select></label>' +
+      '<label>From<input id="p_from" type="time" value="' + (a.from && a.from !== a.to ? a.from : '06:00') + '"></label><label>To<input id="p_to" type="time" value="' + (a.from && a.from !== a.to ? a.to : '20:00') + '"></label></div>' +
+      '<div class="note" style="margin-top:8px">Leave a field empty to use the default (session, break) or no cap (daily). The shared daily total, if on, still applies. Schedule: when this app is limited; outside it, viewing is free and not counted.</div></div>' +
+    '<div class="btns"><button class="primary" onclick="saveApp()">Save</button><button class="danger" onclick="removeApp()">Remove</button></div>';
+  $('p_sched').value = a.sched || 0; $('p_enf').value = a.enforce || 0;
+}
+
+// ---- live values, refreshed every second without touching the input fields ----
+function paint(s) {
+  const c = s.cfg, shared = c.shared_quota ?? true;     // older dashboard.py always had the shared total
+  const on = s.tracked ?? s.youtube;                    // older firmware/dashboard only send 'youtube'
+  if (activeApp === GEN) {
+    setT('today', hms(s.today));
+    bar('dbar', shared ? s.today : 0, s.daily_limit_today);
+    setT('dinfo', shared ? hms(Math.max(0, s.daily_limit_today - s.today)) + ' left of ' + hms(s.daily_limit_today) + (s.bonus ? ' (incl. +' + Math.round(s.bonus / 60) + ' min bonus)' : '')
+      : 'Shared quota off · each app has its own limits');
+    const mx = Math.max(shared ? s.daily_limit_today : 0, ...s.history.map(h => h.secs), 1);
+    const hist = s.history.map(h => '<div style="height:' + (h.secs / mx * 100) + '%" title="' + h.day + ': ' + hms(h.secs) + '"><span>' + h.day.slice(8) + '</span></div>').join('');
+    if ($('hist') && $('hist').dataset.k !== hist) { $('hist').innerHTML = hist; $('hist').dataset.k = hist; }
+    setT('app', on ? 'Watching: ' + (s.app_title || 'YouTube') : (s.app_title || s.app || '-'));
+    setT('play', PLAY[s.play_state] || s.play_state || '-');
+    if ($('win')) $('win').innerHTML = !c.schedule_enabled ? 'All day' : s.restricted ? '<span class="tag warn">Limited</span>' : '<span class="tag ok">Free</span>';
+    const locked = s.block_left > 0 || s.day_blocked;
+    if ($('block')) $('block').innerHTML = locked ? '<span class="tag bad">' + esc(s.day_blocked && s.block_left <= 0 ? 'Daily quota used up' : s.block_reason + ' (' + hms(s.block_left) + ' left)') + '</span>' : 'None';
+    return;
+  }
+  const a = limited.find(x => x.id === activeApp); if (!a) return;
+  const mine = s.app === a.id && s.connected;           // is this app in the foreground right now?
+  setT('a_session', mine ? hms(s.session) : '--:--');
+  const lim = a.eff_session + (a.sess_extra || 0);          // session limit incl. any extension
+  bar('a_sbar', mine ? s.session : 0, lim);
+  setT('a_sinfo', 'Limit ' + hms(lim) + (a.sess_extra ? ' (incl. +' + Math.round(a.sess_extra / 60) + ' min extra)' : '') + (mine ? ' · left ' + hms(lim - s.session) : ''));
+  document.querySelectorAll('.sx').forEach(b => b.disabled = !mine);
+  setT('a_status', mine ? 'Watching now' : 'Not open');
+  setT('a_play', mine ? (PLAY[s.play_state] || s.play_state || '-') : '-');
+  setT('a_break', a.block_left > 0 ? (a.locked ? 'Locked · ' : 'On break · ') + hms(a.block_left) + ' left' : 'None');
+  const mode = !a.sched ? (c.schedule_enabled ? 'General schedule' : 'All day') : a.sched === 1 ? 'All day' : a.from + '–' + a.to;
+  if ($('a_mode')) $('a_mode').innerHTML = esc(mode) + ' ' + (a.restricted ? '<span class="tag warn">Limited</span>' : '<span class="tag ok">Free</span>');
+  if ($('a_close')) $('a_close').disabled = !mine;
+  if ($('a_enf')) $('a_enf').innerHTML = a.enforcing ? '<span class="tag ok">On</span>' : '<span class="tag">Off · monitor only</span>';
+  setT('a_today', hms(a.today));
+  const bon = a.bonus || 0, cap = a.daily ? a.daily + bon : 0;   // all-apps grants are recorded per app
+  const bonTxt = bon ? ' (incl. +' + Math.round(bon / 60) + ' min bonus)' : '';
+  bar('a_dbar', cap ? a.today : 0, cap);
+  setT('a_dinfo', cap ? hms(Math.max(0, cap - a.today)) + ' left of ' + hms(cap) + bonTxt : 'No daily cap for this app' + (bon ? ' · bonus +' + Math.round(bon / 60) + ' min' : ''));
+}
+
+// ---- actions ----
 const lockFor = m => { if (m === 10) { m = parseFloat(prompt('Lock for how many minutes?', '45')); if (!m) return; } api('lock', { minutes: m }); };
 const sendToast = async () => { const t = $('msg').value.trim(); if (!t) return; $('msg').value = ''; await api('toast', { text: t });
   const b = $('toastBtn'); b.textContent = 'Sent ✓'; setTimeout(() => b.textContent = 'Send toast', 1500); };
-let appsInit = false;
-async function loadApps() {
-  let r; try { r = await api('apps'); } catch (e) { return; }
-  if (!r.apps) return;                       // dashboard.py has no app list: keep the card hidden
-  $('appsCard').style.display = '';
-  const on = new Set((r.tracked || '').split(',').map(x => x.trim()).filter(Boolean));
-  const known = new Set(r.apps.map(a => a.id));
-  $('appList').innerHTML = r.apps.length ? r.apps.map(a => '<label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" style="width:auto;height:auto" value="' + esc(a.id) + '"' + (on.has(a.id) ? ' checked' : '') + '>' + esc(a.title) + '</label>').join('')
-    : '<span style="color:var(--mut)">App list not loaded yet (TV off?). You can still enter an id below.</span>';
-  $('appExtra').value = [...on].filter(id => !known.has(id)).join(', ');
-  appsInit = true;
-}
-async function saveApps() {
-  const ids = [...document.querySelectorAll('#appList input:checked')].map(i => i.value)
-    .concat($('appExtra').value.split(',').map(x => x.trim()).filter(Boolean));
-  await api('tracked', { ids: [...new Set(ids)] });
-  loadApps();
-}
 const bonus = m => api('bonus', { minutes: m });
+const appBonus = m => api('bonus', { minutes: m, app: activeApp, kind: 'daily' });
+const appExtend = m => api('bonus', { minutes: m, app: activeApp, kind: 'session' });
+const appLock = m => { if (m === 10) { m = parseFloat(prompt('Lock for how many minutes?', '45')); if (!m) return; } api('lock', { minutes: m, app: activeApp }); };
+const appUnlock = () => api('unlock', { app: activeApp });
 const saveIp = async () => { const r = await api('tv-ip', { ip: $('c_ip').value }); if (r.error) alert(r.error); };
 async function scan() {
   const b = $('scanBtn'), box = $('scanRes'); b.disabled = true; b.textContent = 'Scanning…'; box.innerHTML = '';
   try {
     const r = await api('scan');
-    box.innerHTML = r.tvs.length ? r.tvs.map(t => '<button onclick="pickIp(\'' + t.ip + '\')">' + t.ip + ' <span style="color:var(--mut)">· ' + esc(t.info) + '</span></button>').join('')
+    box.innerHTML = r.tvs.length ? r.tvs.map(t => '<button data-ip="' + esc(t.ip) + '">' + esc(t.ip) + ' <span style="color:var(--mut)">· ' + esc(t.info) + '</span></button>').join('')
       : '<span style="color:var(--mut)">No TV found. Is it on?</span>';
+    box.querySelectorAll('button').forEach(x => x.onclick = async () => { $('c_ip').value = x.dataset.ip; await saveIp(); box.innerHTML = ''; });
   } finally { b.disabled = false; b.textContent = 'Scan'; }
 }
-const pickIp = async ip => { $('c_ip').value = ip; await saveIp(); $('scanRes').innerHTML = ''; };
-const saveCfg = () => api('config', {
-  session_limit: $('c_session').value * 60, daily_limit: $('c_daily').value * 60, cooldown: $('c_cooldown').value * 60,
-  warn: +$('c_warn').value, schedule_enabled: $('c_sched').value === '1', limit_from: $('c_from').value, limit_to: $('c_to').value, method: $('c_method').value, enforce: $('c_enforce').value === '1', auto_rescan: $('c_rescan').value === '1' });
-
-function bar(id, v, max) { const el = $(id), p = Math.min(100, max ? v / max * 100 : 0);
-  el.className = 'bar' + (p >= 100 ? ' full' : p >= 80 ? ' hot' : ''); el.firstElementChild.style.width = p + '%'; }
+const saveGeneral = async () => {
+  await api('config', { shared_quota: $('g_shared').value === '1', daily_limit: secOf($('g_daily').value) || 60,
+    session_limit: secOf($('g_session').value) || 60, cooldown: secOf($('g_cooldown').value), warn: +$('c_warn').value,
+    method: $('c_method').value, enforce: $('c_enforce').value === '1', auto_rescan: $('c_rescan').value === '1',
+    schedule_enabled: $('c_sched').value === '1', limit_from: $('c_from').value, limit_to: $('c_to').value });
+  loadApps();                                   // effective defaults of the app tabs may have changed
+};
+const pushApps = () => api('tracked', { apps: limited.map(a => ({ id: a.id, session: a.session, daily: a.daily, cooldown: a.cooldown, sched: a.sched || 0, enforce: a.enforce || 0, from: a.from, to: a.to })) });
+async function addApp() {
+  let id = $('addSel').value;
+  if (id === '__custom') id = (prompt('App id (e.g. com.webos.app.hdmi1)') || '').trim();
+  if (!id || limited.some(a => a.id === id)) return;
+  limited.push({ id, title: (tvApps.find(a => a.id === id) || {}).title || id, session: 0, daily: 0, cooldown: 0, today: 0, block_left: 0, eff_session: 0, eff_cooldown: 0 });
+  activeApp = id;
+  await pushApps(); loadApps();
+}
+async function saveApp() {
+  const a = limited.find(x => x.id === activeApp); if (!a) return;
+  a.session = secOf($('p_session').value); a.daily = secOf($('p_daily').value); a.cooldown = secOf($('p_cooldown').value);
+  a.enforce = +$('p_enf').value; a.sched = +$('p_sched').value; a.from = $('p_from').value; a.to = $('p_to').value;
+  await pushApps(); loadApps();
+}
+async function removeApp() {
+  const a = limited.find(x => x.id === activeApp);
+  if (!a || !confirm('Stop limiting ' + a.title + '?')) return;
+  limited = limited.filter(x => x.id !== activeApp);
+  await pushApps(); loadApps();
+}
 
 async function tick() {
   let s;
@@ -192,30 +301,15 @@ async function tick() {
   $('dot').className = 'dot ' + (s.connected ? 'on' : 'bad');
   $('tvtag').textContent = s.connected ? (s.tv_on ? 'TV on' : 'TV standby') : 'Disconnected';
   $('tvtag').className = 'tag ' + (s.connected ? 'ok' : 'bad');
-  const c = s.cfg;
-  if (!cfgLoaded) { $('c_ip').value = s.ip; $('c_session').value = +(c.session_limit/60).toFixed(2); $('c_daily').value = +(c.daily_limit/60).toFixed(2); $('c_cooldown').value = +(c.cooldown/60).toFixed(2);
-    $('c_warn').value = c.warn; $('c_method').value = c.method; $('c_enforce').value = c.enforce ? '1' : '0'; $('c_rescan').value = c.auto_rescan ? '1' : '0';
-    $('c_sched').value = c.schedule_enabled ? '1' : '0'; $('c_from').value = c.limit_from; $('c_to').value = c.limit_to; cfgLoaded = true; }
-  $('win').innerHTML = !c.schedule_enabled ? 'All day' : s.restricted
-    ? '<span class="tag warn">Limited</span>' : '<span class="tag ok">Free</span>';
-  const on = s.tracked ?? s.youtube;  // older firmware/dashboard only send 'youtube'
-  $('session').textContent = on ? hms(s.session) : '--:--';
-  bar('sbar', on ? s.session : 0, c.session_limit);
-  $('sinfo').textContent = 'Limit ' + hms(c.session_limit) + (on ? ' · left ' + hms(c.session_limit - s.session) : '');
-  $('app').textContent = on ? 'Watching: ' + (s.app_title || 'YouTube') : (s.app || '-');
-  $('play').textContent = ({playing:'Playing', paused:'Paused', loaded:'Loaded', starting:'Starting', unloaded:'Closed'})[s.play_state] || (s.play_state || '-');
-  const locked = s.block_left > 0 || s.day_blocked;
-  $('block').innerHTML = locked ? '<span class="tag bad">' + esc(s.day_blocked && s.block_left <= 0 ? 'Daily quota used up' : s.block_reason + ' (' + hms(s.block_left) + ' left' + ')') + '</span>' : 'None';
-  $('today').textContent = hms(s.today);
-  bar('dbar', s.today, s.daily_limit_today);
-  $('dinfo').textContent = hms(Math.max(0, s.daily_limit_today - s.today)) + ' left of ' + hms(s.daily_limit_today) + (s.bonus ? ' (incl. +' + Math.round(s.bonus / 60) + ' min bonus)' : '');
-  const mx = Math.max(s.daily_limit_today, ...s.history.map(h => h.secs));
-  $('hist').innerHTML = s.history.map(h => '<div style="height:' + (h.secs / mx * 100) + '%" title="' + h.day + ': ' + hms(h.secs) + '"><span>' + h.day.slice(8) + '</span></div>').join('');
-  $('sess').innerHTML = s.sessions.length ? s.sessions.map(x => '<div class="row"><span>' + x.start + ' → ' + x.end + '</span><span>' + hms(x.secs) + ' <span class="tag">' + esc(x.end_reason) + '</span></span></div>').join('') : '<span style="color:var(--mut)">None yet</span>';
+  (s.limited || []).forEach(n => { const o = limited.find(x => x.id === n.id); if (o) { o.today = n.today; o.block_left = n.block_left; o.bonus = n.bonus; o.locked = n.locked; o.restricted = n.restricted; o.enforcing = n.enforcing; o.sess_extra = n.sess_extra; } });
+  last = s;
+  if (firstStatus) { firstStatus = false; render(); } else paint(s);   // first status fills the settings fields
+  $('sess').innerHTML = s.sessions.length ? s.sessions.map(x => '<div class="row"><span>' + x.start + ' → ' + x.end + (x.app ? ' · ' + esc(x.app) : '') + '</span><span>' + hms(x.secs) + ' <span class="tag">' + esc(x.end_reason) + '</span></span></div>').join('') : '<span style="color:var(--mut)">None yet</span>';
   $('ev').innerHTML = s.events.map(e => '<div>' + e.t + '  ' + esc(e.msg) + '</div>').join('');
 }
 tick(); setInterval(tick, 1000);
-loadApps(); setInterval(() => { if (!appsInit || !$('appList').querySelector('input')) loadApps(); }, 15000);  // retry until the TV list arrives
+loadApps();
+setInterval(() => { if (!appsReady) loadApps(); }, 15000);   // retry until the TV's app list is available
 </script>
 </body>
 </html>

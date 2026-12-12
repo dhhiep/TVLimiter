@@ -22,10 +22,9 @@ class WebosTv {
   const String& app() const { return app_; }
   const String& playState() const { return play_; }
   const String& error() const { return error_; }
-  // Is the foreground app one of the comma-separated ids in `csv`?
-  bool isTracked(const char* csv) const;
   const std::vector<AppInfo>& apps() const { return apps_; }
-  String appTitle() const;
+  String titleOf(const String& id) const;   // friendly name from the TV's app list, else the id
+  String appTitle() const { return titleOf(app_); }
 
   void toast(const String& text);
   bool pressExit();          // false if the input socket is not connected

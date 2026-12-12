@@ -62,7 +62,7 @@ static void handleStatus() {
   d["ip"] = app.net.tvIp;
   d["app"] = app.tv.app();
   d["tv_on"] = app.tv.ready();
-  const bool tracked = app.tv.isTracked(app.cfg.trackedApps);
+  const bool tracked = app.tv.ready() && app.cfg.findApp(app.tv.app().c_str()) != nullptr;
   d["tracked"] = tracked;
   d["youtube"] = tracked;  // older field name, still read by the Mac dashboard page
   d["app_title"] = app.tv.appTitle();
@@ -70,6 +70,7 @@ static void handleStatus() {
   d["session"] = e.sessionSec();
   d["today"] = e.todaySec();
   d["bonus"] = e.bonusSec();
+  d["bonus_all"] = e.allBonusSec();
   d["daily_limit_today"] = e.dailyLimitToday();
   d["block_left"] = e.blockLeft(now);
   d["block_reason"] = e.blockReason();
@@ -79,6 +80,7 @@ static void handleStatus() {
   c["enforce"] = app.cfg.enforce;
   c["session_limit"] = app.cfg.sessionLimit;
   c["daily_limit"] = app.cfg.dailyLimit;
+  c["shared_quota"] = app.cfg.sharedQuota;
   c["cooldown"] = app.cfg.cooldown;
   c["warn"] = app.cfg.warn;
   c["method"] = app.cfg.method == 0 ? "exit" : app.cfg.method == 1 ? "home" : app.cfg.method == 2 ? "both" : "off";
@@ -99,6 +101,19 @@ static void handleStatus() {
   t["day"] = isoDay(today);
   t["secs"] = e.todaySec();
 
+  JsonArray lim = d["limited"].to<JsonArray>();  // live per-app usage for the tabs
+  for (int i = 0; i < app.cfg.appCount; i++) {
+    JsonObject o = lim.add<JsonObject>();
+    o["id"] = app.cfg.apps[i].id;
+    o["today"] = e.appTodaySec(app.cfg.apps[i].id);
+    o["block_left"] = e.appBlockLeft(app.cfg.apps[i].id, now);
+    o["bonus"] = e.appBonusSec(app.cfg.apps[i].id);
+    o["sess_extra"] = e.appSessionExtra(app.cfg.apps[i].id);
+    o["restricted"] = e.restrictedFor(app.cfg.apps[i], timeutil::secOfDay());
+    o["locked"] = e.appLocked(app.cfg.apps[i].id, now);
+    o["enforcing"] = app.cfg.apps[i].enforce == 1 || (app.cfg.apps[i].enforce == 0 && app.cfg.enforce);
+  }
+
   JsonArray ss = d["sessions"].to<JsonArray>();
   for (int i = 0; i < e.sessionCount(); i++) {
     const SessionRecord& r = e.session(i);
@@ -107,6 +122,7 @@ static void handleStatus() {
     o["end"] = fmtSod(r.endSod);
     o["secs"] = r.secs;
     o["end_reason"] = r.reason;
+    o["app"] = app.tv.titleOf(r.app.c_str());
   }
   JsonArray ev = d["events"].to<JsonArray>();
   for (int i = 0; i < evlog::count(); i++) {
@@ -133,6 +149,7 @@ static void handleConfig() {
   if (!b["cooldown"].isNull()) c.cooldown = clampU(b["cooldown"], 0, 4 * 3600);
   if (!b["warn"].isNull()) c.warn = clampU(b["warn"], 0, 600);
   if (!b["enforce"].isNull()) c.enforce = b["enforce"].as<bool>();
+  if (!b["shared_quota"].isNull()) c.sharedQuota = b["shared_quota"].as<bool>();
   if (!b["auto_rescan"].isNull()) c.autoRescan = b["auto_rescan"].as<bool>();
   if (!b["schedule_enabled"].isNull()) c.scheduleEnabled = b["schedule_enabled"].as<bool>();
   const String m = b["method"] | "";
@@ -153,15 +170,30 @@ void webui::begin() {
   server.on("/", HTTP_GET, [] { server.send_P(200, "text/html", kIndexHtml); });
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/config", HTTP_POST, handleConfig);
+  // POST {minutes, app?}: lock one app, or everything when "app" is omitted
   server.on("/api/lock", HTTP_POST, [] {
     if (!authorized()) return;
     JsonDocument b; readBody(b);
     double mins = b["minutes"] | 30.0;
-    app.engine.lockFor((uint32_t)(mins * 60), millis());
-    evlog::add(String("Manual lock ") + mins + " min");
+    String id = b["app"] | "";
+    if (id.length()) {
+      if (!app.cfg.findApp(id.c_str())) return server.send(400, "application/json", R"({"error":"Unknown app"})");
+      app.engine.lockApp(id.c_str(), (uint32_t)(mins * 60), millis());
+      evlog::add(String("Locked ") + app.tv.titleOf(id) + " " + mins + " min");
+    } else {
+      app.engine.lockFor((uint32_t)(mins * 60), millis());
+      evlog::add(String("Manual lock ") + mins + " min (all apps)");
+    }
     ok();
   });
-  server.on("/api/unlock", HTTP_POST, [] { if (!authorized()) return; app.engine.unlock(); evlog::add("Unlocked"); ok(); });
+  server.on("/api/unlock", HTTP_POST, [] {
+    if (!authorized()) return;
+    JsonDocument b; readBody(b);
+    String id = b["app"] | "";
+    if (id.length()) { app.engine.unlockApp(id.c_str()); evlog::add("Unlocked " + app.tv.titleOf(id)); }
+    else { app.engine.unlock(); evlog::add("Unlocked"); }
+    ok();
+  });
   server.on("/api/toast", HTTP_POST, [] {
     if (!authorized()) return;
     JsonDocument b; readBody(b);
@@ -172,12 +204,35 @@ void webui::begin() {
   });
   server.on("/api/kick", HTTP_POST, [] { if (!authorized()) return; if (app.startKick) app.startKick("manual"); ok(); });
   server.on("/api/reset", HTTP_POST, [] { if (!authorized()) return; app.engine.resetUsage(); store::saveUsage(app.engine); evlog::add("Usage reset"); ok(); });
+  // POST {minutes, app?, kind?}
+  //   kind "session": lengthens the RUNNING session of "app" (needs app; 409 if it is not running); minutes <= 0 removes it
+  //   otherwise (daily): extra time today. With "app" for that app (and the shared total), without it for all apps;
+  //   minutes <= 0 clears
   server.on("/api/bonus", HTTP_POST, [] {
     if (!authorized()) return;
     JsonDocument b; readBody(b);
     double mins = b["minutes"] | 0.0;
-    if (mins <= 0) { app.engine.clearBonus(); evlog::add("Bonus cleared"); }
-    else { app.engine.addBonus((uint32_t)(min(mins, 240.0) * 60), millis()); evlog::add(String("Bonus +") + mins + " min"); }
+    String id = b["app"] | "";
+    String kind = b["kind"] | "daily";
+    if (id.length() && !app.cfg.findApp(id.c_str())) return server.send(400, "application/json", R"({"error":"Unknown app"})");
+    const uint32_t sec = (uint32_t)(min(mins, 240.0) * 60);
+    if (kind == "session") {
+      if (!id.length()) return server.send(400, "application/json", R"({"error":"Pick an app"})");
+      if (mins <= 0) { app.engine.clearSessionBonus(id.c_str()); evlog::add("Session extension cleared: " + app.tv.titleOf(id)); }
+      else if (app.engine.extendSession(id.c_str(), sec)) evlog::add(String("Session +") + mins + " min: " + app.tv.titleOf(id));
+      else return server.send(409, "application/json", R"({"error":"That app has no running session"})");
+      return ok();
+    }
+    if (mins <= 0) {
+      if (id.length()) app.engine.clearAppBonus(id.c_str()); else app.engine.clearBonus();
+      evlog::add(id.length() ? "Bonus cleared: " + app.tv.titleOf(id) : String("All bonuses cleared"));
+    } else if (id.length()) {
+      app.engine.addAppBonus(id.c_str(), sec);
+      evlog::add(String("Daily bonus +") + mins + " min: " + app.tv.titleOf(id));
+    } else {
+      app.engine.addBonus(sec);
+      evlog::add(String("Daily bonus +") + mins + " min (all apps)");
+    }
     store::saveUsage(app.engine);
     ok();
   });
@@ -190,28 +245,64 @@ void webui::begin() {
     for (auto& f : found) { JsonObject o = tvs.add<JsonObject>(); o["ip"] = f.ip; o["info"] = f.info; }
     sendJson(r);
   });
+  // GET: every app on the TV (for the "add" dropdown) + the apps that have limits, with today's usage
   server.on("/api/apps", HTTP_GET, [] {
     if (!authorized()) return;
     JsonDocument r;
-    JsonArray a = r["apps"].to<JsonArray>();
-    for (const auto& x : app.tv.apps()) { JsonObject o = a.add<JsonObject>(); o["id"] = x.id; o["title"] = x.title; }
-    r["tracked"] = app.cfg.trackedApps;
+    JsonArray all = r["apps"].to<JsonArray>();
+    for (const auto& x : app.tv.apps()) { JsonObject o = all.add<JsonObject>(); o["id"] = x.id; o["title"] = x.title; }
+    JsonArray lim = r["limited"].to<JsonArray>();
+    const uint32_t now = millis();
+    for (int i = 0; i < app.cfg.appCount; i++) {
+      const AppLimit& a = app.cfg.apps[i];
+      JsonObject o = lim.add<JsonObject>();
+      o["id"] = a.id;
+      o["title"] = app.tv.titleOf(a.id);
+      o["session"] = a.session;     // 0 = use the global default
+      o["daily"] = a.daily;         // 0 = no per-app cap
+      o["cooldown"] = a.cooldown;   // 0 = use the global default
+      o["today"] = app.engine.appTodaySec(a.id);
+      o["block_left"] = app.engine.appBlockLeft(a.id, now);
+      o["bonus"] = app.engine.appBonusSec(a.id);
+      o["sched"] = a.schedMode;     // 0 = same as General, 1 = all day, 2 = time window
+      o["enforce"] = a.enforce;     // 0 = same as General, 1 = on, 2 = off
+      o["from"] = hm(a.from);
+      o["to"] = hm(a.to);
+      o["eff_session"] = app.engine.sessionLimitOf(a);
+      o["eff_cooldown"] = app.engine.cooldownOf(a);
+    }
     sendJson(r);
   });
+  // POST {apps:[{id,session,daily,cooldown}]}: replaces the whole list of limited apps (seconds, 0 = inherit)
   server.on("/api/tracked", HTTP_POST, [] {
     if (!authorized()) return;
     JsonDocument b; readBody(b);
-    String ids;
-    for (JsonVariant v : b["ids"].as<JsonArray>()) {
-      String id = v.as<String>();
+    Config& c = app.cfg;
+    AppLimit list[Config::kMaxApps];
+    memset(list, 0, sizeof(list));
+    int n = 0;
+    for (JsonObject o : b["apps"].as<JsonArray>()) {
+      String id = o["id"] | "";
       id.trim();
-      if (!id.length() || id.indexOf(',') >= 0) continue;
-      if (ids.length() + id.length() + 1 >= sizeof(app.cfg.trackedApps)) break;
-      ids += (ids.length() ? "," : "") + id;
+      if (!id.length() || id.length() >= sizeof(list[0].id) || n >= Config::kMaxApps) continue;
+      bool dup = false;
+      for (int i = 0; i < n; i++) dup |= id == list[i].id;
+      if (dup) continue;
+      strlcpy(list[n].id, id.c_str(), sizeof(list[n].id));
+      list[n].session = o["session"].isNull() ? 0 : clampU(o["session"], 0, 4 * 3600);
+      list[n].daily = o["daily"].isNull() ? 0 : clampU(o["daily"], 0, 12 * 3600);
+      list[n].cooldown = o["cooldown"].isNull() ? 0 : clampU(o["cooldown"], 0, 4 * 3600);
+      list[n].schedMode = o["sched"].isNull() ? 0 : (uint8_t)clampU(o["sched"], 0, 2);
+      list[n].enforce = o["enforce"].isNull() ? 0 : (uint8_t)clampU(o["enforce"], 0, 2);
+      uint16_t hmv;
+      list[n].from = parseHm(o["from"] | "", hmv) ? hmv : 6 * 60;
+      list[n].to = parseHm(o["to"] | "", hmv) ? hmv : 20 * 60;
+      n++;
     }
-    strlcpy(app.cfg.trackedApps, ids.c_str(), sizeof(app.cfg.trackedApps));
-    store::saveConfig(app.cfg);
-    evlog::add("Limited apps: " + (ids.length() ? ids : String("(none)")));
+    memcpy(c.apps, list, sizeof(list));
+    c.appCount = n;
+    store::saveConfig(c);
+    evlog::add(String("Limited apps updated (") + n + ")");
     ok();
   });
   server.on("/api/tv-ip", HTTP_POST, [] {

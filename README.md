@@ -2,7 +2,8 @@
 
 Limit how long a child can watch YouTube (and any other app you pick) on an **LG webOS TV**, over the local network.
 
-- Max minutes per session (e.g. 10) and per day (e.g. 60), one shared quota across the apps you choose (YouTube by default; FPT Play, Netflix, VTVGo... from the TV's own app list)
+- Limits **per app** (YouTube by default; add FPT Play, Netflix, VTVGo... from a dropdown of the TV's own app list): each app gets its own session length, daily cap, break and limit schedule, shown as one tab with its own live session/today usage, controls (close, lock, unlock) and bonus minutes
+- Optional **General** tab: one shared daily total across all limited apps (off by default), plus default session/break for apps that don't set their own
 - A break after each session, during which YouTube cannot be reopened
 - Warns on the TV, shows the minutes left every minute, then closes YouTube (or turns the TV off)
 - Optional time window (e.g. limits only apply 06:00–20:00), manual lock, bonus minutes
@@ -75,16 +76,21 @@ Auto-close starts **Off**. Check that the page shows the right app and time, the
 
 ### Web UI settings
 
-Limited apps (checkboxes from the TV's app list plus a manual id field), max per session, max per day, break, warn-before, exit method, auto-close, auto re-find TV, limit schedule (all day or a window, overnight windows supported). Controls: close now, lock 30 min / 1 h / custom, unlock, bonus +15 / +30 / +60 min, send a toast, TV IP + Scan, reset history. `WEB_PIN` protects every `/api/*` call (sent as header `X-Pin`).
+Limits per app (dropdown of the TV's apps + Add; a tab per app with live session/today usage, session max, daily max, break, auto-close, schedule, controls and both bonuses; blank = default / no cap), a General tab (all-apps controls and bonus, shared daily total toggle, defaults, warn-before, exit method, TV address, default schedule, auto-close and auto re-find TV; schedules can be all day or a time window, overnight windows supported). Controls: close now, lock 30 min / 1 h / custom and unlock (per app or all apps), bonuses, send a toast to the TV, TV IP + Scan, reset history. Saving shows a green "Saved" notice on the page (red on errors). `WEB_PIN` protects every `/api/*` call (sent as header `X-Pin`).
 
 ### Behaviour notes
 
 - Time outside the schedule window is free and **not counted** toward the daily quota. Manual locks apply everywhere.
-- A bonus adds to today's quota and ends the current break.
 - A stall longer than 5 s between ticks is capped, so a hiccup is never counted as watching.
 - Usage is saved to flash once a minute while it changes. The clock comes from NTP (`Asia/Saigon`, edit `time_utils.h` for another zone); until it syncs, limits always apply.
 - If the TV is unreachable for 90 s, the ESP32 rescans and switches IP only when exactly one LG TV answers.
-- Only the foreground app is watched, and only apps ticked under "Limited apps" count (one shared quota; per-app quotas are not supported). Untracked apps, HDMI inputs (add the id by hand, e.g. `com.webos.app.hdmi1`) and phone casting are not limited unless added.
+- Only the foreground app is watched, and only apps added under "Limits per app" count. Each app's session and break are independent: a break on Netflix does not stop YouTube. With the shared quota on, time in all limited apps also adds up to one daily total. Untracked apps, HDMI inputs (add the id with "Other app id…", e.g. `com.webos.app.hdmi1`) and phone casting are not limited unless added.
+- Two kinds of bonus, kept apart:
+  - **Daily bonus** (General tab: all apps; an app's tab: that app). Adds minutes to the daily cap (and the shared total), and ends the break so a new session can start. An all-apps bonus is recorded per app, so *Clear bonus* on an app's tab removes everything granted to that app.
+  - **Session bonus** (an app's tab, "Extend this session": +5 / +15 / +30 min). Lengthens the session that is running right now (a 5 min session plus 15 becomes 20 min) without touching the daily numbers. It only works while that app is in the foreground and resets when the session ends.
+  - Manual locks are never lifted by a bonus. Locks can be set per app or for all apps.
+- Each app can follow the General schedule, apply all day, or use its own time window; outside its window that app is free and not counted.
+- Auto-close is per app too: "Same as General" (the General tab's default), On, or Off (monitor only: the app is still counted but never closed).
 
 ### Tests
 
@@ -114,7 +120,7 @@ Pairing key and usage are kept in `tv_poc_state.json` (git-ignored). The macOS s
 
 ## Limits and known gaps
 
-- Only the apps you select are limited. A child can switch to an unselected app or to HDMI.
+- Only the apps you add are limited. A child can switch to an unselected app or to HDMI.
 - Anyone who can reach the web UI without a PIN can change the limits; set `WEB_PIN`.
 - Turning the TV off affects everyone watching; use EXIT or Home for a gentler close.
 - The ESP32 does not wake the TV (no Wake-on-LAN).

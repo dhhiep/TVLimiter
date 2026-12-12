@@ -90,16 +90,9 @@ void WebosTv::sendSubscriptions() {
   send(R"({"type":"request","id":"apps","uri":"ssap://com.webos.applicationManager/listLaunchPoints"})");
 }
 
-bool WebosTv::isTracked(const char* csv) const {
-  if (!ready() || !app_.length()) return false;
-  String list = String(",") + csv + ",";
-  list.replace(" ", "");
-  return list.indexOf(String(",") + app_ + ",") >= 0;
-}
-
-String WebosTv::appTitle() const {
-  for (const auto& a : apps_) if (a.id == app_) return a.title;
-  return app_;
+String WebosTv::titleOf(const String& id) const {
+  for (const auto& a : apps_) if (a.id == id) return a.title;
+  return id;
 }
 
 void WebosTv::parseApps(const String& json) {
