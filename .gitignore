@@ -1,0 +1,15 @@
+# virtualenvs and toolchains
+env/
+pio-env/
+__pycache__/
+*.pyc
+
+# runtime state: holds the TV pairing client-key and usage history
+tv_poc_state.json
+
+# logs
+*.log
+
+# ESP32 build output and WiFi credentials
+esp32-limiter/.pio/
+esp32-limiter/include/secrets.h
